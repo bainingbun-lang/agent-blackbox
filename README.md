@@ -1,5 +1,7 @@
 # BlackBox
 
+[Español](README.es.md)
+
 A small tool that records what an AI coding agent does on your machine and lets
 you check afterwards that the record wasn't touched. It can also block Claude
 Code from doing things your policy forbids.
