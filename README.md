@@ -43,8 +43,10 @@ What it does not do yet (be aware before relying on it):
 
 - Enforcement exists only for Claude Code hooks (blocking before a tool runs).
   The wrapper and `--deep` observe and report afterwards.
-- Not yet tested against live sessions of Claude Code, Codex or other agents,
-  only against simulated hook payloads and ordinary programs.
+- The Claude Code hooks were verified in one live session (Claude Code 2.1.332):
+  allowed calls went through, a blocked `rm -rf` and a write outside `write_roots`
+  were stopped and recorded, and the disk matched the trace. The wrapper has not
+  been run against live Codex, Gemini CLI or Aider sessions.
 - Without `--deep`, file changes come from comparing directory snapshots, so
   anything created and removed in between is not seen.
 - `--deep` relies on `strace`: it needs ptrace permission (blocked in some

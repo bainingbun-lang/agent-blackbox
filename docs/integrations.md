@@ -34,11 +34,11 @@ $ blackbox check session.jsonl policy.json
 $ blackbox report session.jsonl -p policy.json -o report.md
 ```
 
-Not verified yet against the real tools: the examples above rely on the agents
-being ordinary programs, which `blackbox run` handles in tests, but BlackBox has
-not been run against live sessions of Claude Code, Codex, Gemini CLI or Aider.
-Agents that apply their own process sandbox may restrict `strace`; if so you will
-see a `capture_warning` event instead of syscalls. Please report what you find.
+Not verified yet against the real tools: the wrapper has been tested with
+ordinary programs, but not with live sessions of Claude Code, Codex, Gemini CLI
+or Aider. Agents that apply their own process sandbox may restrict `strace`; if
+so you will see a `capture_warning` event instead of syscalls. Please report
+what you find.
 
 ## Claude Code: hooks
 
@@ -69,9 +69,12 @@ Things to know:
   policy is a seatbelt, not a sandbox. Combine with `--deep` and review the report.
 - Signing (`BLACKBOX_KEY`) from inside a hook means the agent's environment holds
   the key. For real tamper-evidence, run hooks with a key the agent cannot read.
-- Parallel tool calls are serialised with a file lock (POSIX). The hook format
-  follows Claude Code's documented payload; it has been tested here with
-  simulated payloads, not a live session.
+- Parallel tool calls are serialised with a file lock (POSIX).
+- Verified in a live Claude Code 2.1.332 session: `ls` and a write inside `src`
+  were allowed; `rm -rf build` and a write to `/tmp` were blocked, the agent was
+  told why and did not retry, and the files on disk matched the trace. A policy
+  anchored with `^rm -rf` caught `rm -rf build && ls`, but would not catch
+  `cd x && rm -rf build`: write patterns without `^` when that matters.
 
 ## Other agents
 
