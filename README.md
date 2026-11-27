@@ -29,6 +29,11 @@ What works today:
   starts, every file it opens for writing or deletes, anywhere on the system,
   and every IPv4/IPv6 connection attempt, including things that were created and
   removed again before the run ended.
+- `hook` plugs into Claude Code's hooks: it records each tool call and, with a
+  policy, blocks the ones that break it before they run. `hook-config` prints
+  the settings to install it. See `docs/integrations.md` for Claude Code, Codex,
+  Gemini CLI, Aider and any other command-line agent.
+- Interactive agents keep their terminal: output capture turns itself off when stdout is a TTY.
 - `start`, `event` and `end` build a session by hand, with custom events such as network calls.
 - `verify` checks the hash chain and, with `BLACKBOX_KEY`, HMAC signatures.
 - `check` evaluates a trace against a JSON policy.
@@ -36,7 +41,10 @@ What works today:
 
 What it does not do yet (be aware before relying on it):
 
-- It observes, it does not enforce. Nothing is blocked; violations are reported afterwards.
+- Enforcement exists only for Claude Code hooks (blocking before a tool runs).
+  The wrapper and `--deep` observe and report afterwards.
+- Not yet tested against live sessions of Claude Code, Codex or other agents,
+  only against simulated hook payloads and ordinary programs.
 - Without `--deep`, file changes come from comparing directory snapshots, so
   anything created and removed in between is not seen.
 - `--deep` relies on `strace`: it needs ptrace permission (blocked in some

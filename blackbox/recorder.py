@@ -92,8 +92,16 @@ def run_recorded(
     workdir: str = ".",
     key: bytes | None = None,
     deep: bool = False,
+    capture_output: bool | None = None,
 ) -> int:
-    """Run `argv` and write a trace. With `deep`, also capture system calls."""
+    """Run `argv` and write a trace. With `deep`, also capture system calls.
+
+    Output is mirrored through pipes and summarised unless `capture_output` is
+    False. The default (None) turns capture off when stdout is a terminal, so
+    interactive programs such as agent CLIs keep a real TTY.
+    """
+    if capture_output is None:
+        capture_output = not sys.stdout.isatty()
     if deep and not syscalls.strace_available():
         raise RuntimeError("--deep needs strace, which is not installed")
     workdir = os.path.abspath(workdir)
@@ -102,14 +110,28 @@ def run_recorded(
         handle, strace_log = tempfile.mkstemp(prefix="blackbox-strace-")
         os.close(handle)
     try:
-        return _run(argv, trace_path, workdir, key, strace_log)
+        return _run(argv, trace_path, workdir, key, strace_log, capture_output)
     finally:
         if strace_log:
             os.unlink(strace_log)
 
 
+def _wait(proc: subprocess.Popen) -> int:
+    """Wait for the child; Ctrl+C is meant for it, so it must not kill the recording."""
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:
+            continue
+
+
 def _run(
-    argv: list[str], trace_path: str, workdir: str, key: bytes | None, strace_log: str | None
+    argv: list[str],
+    trace_path: str,
+    workdir: str,
+    key: bytes | None,
+    strace_log: str | None,
+    capture_output: bool,
 ) -> int:
     writer = TraceWriter(trace_path, key)
     with writer:
@@ -121,6 +143,7 @@ def _run(
                 "platform": platform.platform(),
                 "signed": key is not None,
                 "deep": strace_log is not None,
+                "output_captured": capture_output,
             },
         )
         before = snapshot(workdir, {os.path.abspath(trace_path)})
@@ -128,21 +151,24 @@ def _run(
         started_epoch = time.time()
         launch = syscalls.wrap_command(argv, strace_log) if strace_log else argv
         try:
-            proc = subprocess.Popen(
-                launch, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
+            pipe = subprocess.PIPE if capture_output else None
+            proc = subprocess.Popen(launch, cwd=workdir, stdout=pipe, stderr=pipe)
         except OSError as exc:
             writer.append("command", {"argv": argv, "error": str(exc), "exit_code": 127})
             writer.append("session_end", {"exit_code": 127, "file_changes": 0})
             print(f"blackbox: cannot run {argv[0]!r}: {exc}", file=sys.stderr)
             return 127
 
-        out = _Capture(proc.stdout, sys.stdout.buffer)
-        err = _Capture(proc.stderr, sys.stderr.buffer)
-        exit_code = proc.wait()
-        stdout, stderr = out.summary(), err.summary()
-        proc.stdout.close()
-        proc.stderr.close()
+        if capture_output:
+            out = _Capture(proc.stdout, sys.stdout.buffer)
+            err = _Capture(proc.stderr, sys.stderr.buffer)
+        exit_code = _wait(proc)
+        if capture_output:
+            stdout, stderr = out.summary(), err.summary()
+            proc.stdout.close()
+            proc.stderr.close()
+        else:
+            stdout = stderr = {"captured": False}
         writer.append(
             "command",
             {

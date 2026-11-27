@@ -9,6 +9,7 @@ import platform
 import sys
 
 from . import __version__
+from .hooks import claude_code_config, run_hook
 from .policy import evaluate, load_policy
 from .recorder import run_recorded
 from .report import markdown_report, replay
@@ -33,6 +34,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("-t", "--trace", default="trace.jsonl")
     run.add_argument("-d", "--dir", default=".", help="directory watched for file changes")
     run.add_argument(
+        "--no-capture",
+        action="store_true",
+        help="keep the terminal untouched (automatic when stdout is a terminal)",
+    )
+    run.add_argument(
         "--deep",
         action="store_true",
         help="also capture subprocesses, writes and connections via strace (Linux)",
@@ -46,6 +52,18 @@ def _parser() -> argparse.ArgumentParser:
     end = sub.add_parser("end", help="close a manual session")
     end.add_argument("trace")
     end.add_argument("--exit-code", type=int, default=0)
+
+    hook = sub.add_parser(
+        "hook", help="record a Claude Code hook call from stdin; blocks with --policy"
+    )
+    hook.add_argument("-t", "--trace", default="trace.jsonl")
+    hook.add_argument("-p", "--policy", help="block PreToolUse calls that violate this policy")
+
+    config = sub.add_parser(
+        "hook-config", help="print the Claude Code hooks settings that call blackbox hook"
+    )
+    config.add_argument("-t", "--trace", default="trace.jsonl")
+    config.add_argument("-p", "--policy")
 
     event = sub.add_parser("event", help="append a custom event to an open trace")
     event.add_argument("trace")
@@ -87,10 +105,25 @@ def main(argv: list[str] | None = None) -> int:
             print("blackbox: nothing to run (use: blackbox run -- <cmd>)", file=sys.stderr)
             return 2
         try:
-            return run_recorded(command, args.trace, args.dir, _key(), deep=args.deep)
+            return run_recorded(
+                command, args.trace, args.dir, _key(), deep=args.deep,
+                capture_output=False if args.no_capture else None,
+            )
         except RuntimeError as exc:
             print(f"blackbox: {exc}", file=sys.stderr)
             return 2
+
+    if args.command == "hook":
+        try:
+            policy = load_policy(args.policy) if args.policy else None
+        except (OSError, ValueError) as exc:
+            print(f"blackbox: policy not loaded, not enforcing: {exc}", file=sys.stderr)
+            policy = None
+        return run_hook(sys.stdin, args.trace, _key(), policy)
+
+    if args.command == "hook-config":
+        print(json.dumps(claude_code_config(args.trace, args.policy), indent=2))
+        return 0
 
     if args.command == "start":
         try:

@@ -47,28 +47,39 @@ def evaluate(events: list[dict], policy: dict) -> list[Violation]:
             reported.add((rule, detail))
             violations.append(Violation(seq, rule, detail))
 
+    def check_command(seq: int, line: str) -> None:
+        for pattern in deny_commands:
+            if pattern.search(line):
+                flag(seq, "deny_commands", f"{line!r} matches {pattern.pattern!r}")
+
+    def check_path(seq: int, path: str) -> None:
+        if write_roots is not None and not any(_under(path, r) for r in write_roots):
+            flag(seq, "write_roots", f"{path} is outside {write_roots}")
+        for pattern in deny_paths:
+            if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(
+                posixpath.basename(path), pattern
+            ):
+                flag(seq, "deny_paths", f"{path} matches {pattern!r}")
+
+    def check_host(seq: int, host: str) -> None:
+        if allow_hosts is not None and host not in allow_hosts:
+            flag(seq, "allow_hosts", f"{host or '<unknown>'} is not allowed")
+
     for event in events:
         seq, data = event["seq"], event["data"]
         kind = event["type"]
 
         if kind in ("command", "exec"):
-            line = " ".join(data.get("argv", []))
-            for pattern in deny_commands:
-                if pattern.search(line):
-                    flag(seq, "deny_commands", f"{line!r} matches {pattern.pattern!r}")
-
+            check_command(seq, " ".join(data.get("argv", [])))
         elif kind in ("file_change", "fs_write", "fs_delete"):
-            path = data["path"]
-            if write_roots is not None and not any(_under(path, r) for r in write_roots):
-                flag(seq, "write_roots", f"{path} is outside {write_roots}")
-            for pattern in deny_paths:
-                if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(
-                    posixpath.basename(path), pattern
-                ):
-                    flag(seq, "deny_paths", f"{path} matches {pattern!r}")
-
-        elif kind == "net" and allow_hosts is not None:
-            host = data.get("host", "")
-            if host not in allow_hosts:
-                flag(seq, "allow_hosts", f"{host or '<unknown>'} is not allowed")
+            check_path(seq, data["path"])
+        elif kind == "net":
+            check_host(seq, data.get("host", ""))
+        elif kind == "tool_call":
+            if data.get("command"):
+                check_command(seq, data["command"])
+            if data.get("path") and data.get("writes"):
+                check_path(seq, data["path"])
+            if data.get("host"):
+                check_host(seq, data["host"])
     return violations
