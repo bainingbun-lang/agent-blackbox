@@ -34,6 +34,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("-t", "--trace", default="trace.jsonl")
     run.add_argument("-d", "--dir", default=".", help="directory watched for file changes")
     run.add_argument(
+        "--capture",
+        action="store_true",
+        help="always mirror and summarise output, even on a terminal",
+    )
+    run.add_argument(
         "--no-capture",
         action="store_true",
         help="keep the terminal untouched (automatic when stdout is a terminal)",
@@ -107,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             return run_recorded(
                 command, args.trace, args.dir, _key(), deep=args.deep,
-                capture_output=False if args.no_capture else None,
+                capture_output=True if args.capture else (False if args.no_capture else None),
             )
         except RuntimeError as exc:
             print(f"blackbox: {exc}", file=sys.stderr)

@@ -4,3 +4,4 @@ build/
 dist/
 *.jsonl
 !examples/*.jsonl
+*.tar.gz
