@@ -1,0 +1,6 @@
+{
+  "deny_commands": ["^rm -rf", "curl .*\\| *sh"],
+  "write_roots": ["src", "tests"],
+  "deny_paths": [".env", "*.pem"],
+  "allow_hosts": ["api.example.com"]
+}

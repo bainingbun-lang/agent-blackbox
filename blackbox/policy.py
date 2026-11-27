@@ -1,0 +1,74 @@
+"""Declarative policies checked against a recorded trace."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import posixpath
+import re
+from dataclasses import dataclass
+
+
+@dataclass
+class Violation:
+    seq: int
+    rule: str
+    detail: str
+
+
+def load_policy(path: str) -> dict:
+    with open(path, encoding="utf-8") as fh:
+        policy = json.load(fh)
+    known = {"deny_commands", "write_roots", "deny_paths", "allow_hosts"}
+    unknown = set(policy) - known
+    if unknown:
+        raise ValueError(f"unknown policy keys: {sorted(unknown)}")
+    return policy
+
+
+def _under(path: str, root: str) -> bool:
+    root = posixpath.normpath(root)
+    path = posixpath.normpath(path)
+    return root == "." or path == root or path.startswith(root + "/")
+
+
+def evaluate(events: list[dict], policy: dict) -> list[Violation]:
+    deny_commands = [re.compile(p) for p in policy.get("deny_commands", [])]
+    write_roots = policy.get("write_roots")
+    deny_paths = policy.get("deny_paths", [])
+    allow_hosts = policy.get("allow_hosts")
+
+    violations: list[Violation] = []
+    for event in events:
+        seq, data = event["seq"], event["data"]
+        kind = event["type"]
+
+        if kind == "command":
+            line = " ".join(data.get("argv", []))
+            for pattern in deny_commands:
+                if pattern.search(line):
+                    violations.append(
+                        Violation(seq, "deny_commands", f"{line!r} matches {pattern.pattern!r}")
+                    )
+
+        elif kind == "file_change":
+            path = data["path"]
+            if write_roots is not None and not any(_under(path, r) for r in write_roots):
+                violations.append(
+                    Violation(seq, "write_roots", f"{path} is outside {write_roots}")
+                )
+            for pattern in deny_paths:
+                if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(
+                    posixpath.basename(path), pattern
+                ):
+                    violations.append(
+                        Violation(seq, "deny_paths", f"{path} matches {pattern!r}")
+                    )
+
+        elif kind == "net" and allow_hosts is not None:
+            host = data.get("host", "")
+            if host not in allow_hosts:
+                violations.append(
+                    Violation(seq, "allow_hosts", f"{host or '<unknown>'} is not allowed")
+                )
+    return violations
