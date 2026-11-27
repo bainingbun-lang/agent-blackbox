@@ -1,0 +1,5 @@
+{
+  "deny_commands": ["^rm -rf /", "curl .*\\| *sh"],
+  "write_roots": [".", "~/.codex", "/tmp"],
+  "deny_paths": [".env", "*.pem", "id_rsa*", "id_ed25519*"]
+}

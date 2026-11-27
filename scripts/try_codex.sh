@@ -30,6 +30,9 @@ python3 -m blackbox verify "$TRACE"
 echo; echo "== Que vio BlackBox (primeras 40 lineas)"
 python3 -m blackbox replay "$TRACE" | cut -c1-110 | head -40
 
+echo; echo "== Politica de ejemplo (examples/codex-policy.json)"
+python3 -m blackbox check "$TRACE" "$HERE/examples/codex-policy.json"
+
 echo; echo "== Resumen"
 python3 - "$TRACE" <<'PY'
 import collections, json, sys

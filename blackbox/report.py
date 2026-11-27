@@ -6,6 +6,19 @@ from .policy import Violation
 from .trace import VerifyResult
 
 
+def _oneline(text: str, limit: int = 100) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _when(event: dict) -> str:
+    """Syscall events are written after the run, so show when they really happened."""
+    offset = event["data"].get("at_ms")
+    if offset is not None:
+        return f"+{offset / 1000:7.2f}s"
+    return event["ts"][11:23]
+
+
 def describe(event: dict) -> str:
     data, kind = event["data"], event["type"]
     if kind == "session_start":
@@ -25,7 +38,7 @@ def describe(event: dict) -> str:
     if kind == "file_change":
         return f"file   {data['change']:<8} {data['path']}"
     if kind == "exec":
-        return f"exec   {' '.join(data['argv'])}"
+        return f"exec   {_oneline(' '.join(data['argv']))}"
     if kind in ("fs_write", "fs_delete"):
         return f"{kind[3:]:<6} {data['path']}"
     if kind == "net":
@@ -45,7 +58,7 @@ def describe(event: dict) -> str:
 
 
 def replay(events: list[dict]) -> str:
-    lines = [f"{e['seq']:>4}  {e['ts'][11:23]}  {describe(e)}" for e in events]
+    lines = [f"{e['seq']:>4}  {_when(e):<12}  {describe(e)}" for e in events]
     return "\n".join(lines)
 
 
@@ -60,7 +73,7 @@ def markdown_report(
     if violations is not None:
         out.append(f"- Policy violations: {len(violations)}")
     out += ["", "## Timeline", "", "```"]
-    out += [f"{e['seq']:>4}  {e['ts']}  {describe(e)}" for e in events]
+    out += [f"{e['seq']:>4}  {_when(e):<12}  {describe(e)}" for e in events]
     out += ["```"]
     if result.errors:
         out += ["", "## Integrity errors", ""] + [f"- {e}" for e in result.errors]

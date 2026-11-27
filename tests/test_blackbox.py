@@ -157,6 +157,21 @@ class PolicyTests(unittest.TestCase):
             [("allow_hosts", 4), ("deny_commands", 1), ("deny_paths", 3), ("write_roots", 3)],
         )
 
+    def test_dot_root_means_workspace_only(self):
+        def hits(path):
+            event = {"seq": 0, "type": "fs_write", "data": {"path": path}}
+            return evaluate([event], {"write_roots": ["."]})
+        self.assertEqual(hits("src/a.py"), [])
+        self.assertEqual(hits("a.py"), [])
+        self.assertTrue(hits("/home/u/.ssh/config"))
+        self.assertTrue(hits("../outside.txt"))
+
+    def test_home_shortcut_in_roots(self):
+        path = os.path.expanduser("~/.codex/state.sqlite")
+        event = {"seq": 0, "type": "fs_write", "data": {"path": path}}
+        self.assertEqual(evaluate([event], {"write_roots": [".", "~/.codex"]}), [])
+        self.assertTrue(evaluate([event], {"write_roots": ["."]}))
+
     def test_empty_policy_allows_everything(self):
         self.assertEqual(evaluate(self._events(), {}), [])
 

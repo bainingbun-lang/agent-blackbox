@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import posixpath
 import re
 from dataclasses import dataclass
@@ -29,12 +30,17 @@ def load_policy(path: str) -> dict:
 def _under(path: str, root: str) -> bool:
     root = posixpath.normpath(root)
     path = posixpath.normpath(path)
-    return root == "." or path == root or path.startswith(root + "/")
+    if root == ".":
+        # Relative paths are inside the watched directory; absolute ones are not.
+        return not path.startswith("/") and path != ".." and not path.startswith("../")
+    return path == root or path.startswith(root + "/")
 
 
 def evaluate(events: list[dict], policy: dict) -> list[Violation]:
     deny_commands = [re.compile(p) for p in policy.get("deny_commands", [])]
     write_roots = policy.get("write_roots")
+    if write_roots is not None:
+        write_roots = [os.path.expanduser(r) for r in write_roots]
     deny_paths = policy.get("deny_paths", [])
     allow_hosts = policy.get("allow_hosts")
 
