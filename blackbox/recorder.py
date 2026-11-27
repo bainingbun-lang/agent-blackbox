@@ -7,9 +7,11 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
+from . import syscalls
 from .trace import TraceWriter
 
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv"}
@@ -85,9 +87,30 @@ class _Capture:
 
 
 def run_recorded(
-    argv: list[str], trace_path: str, workdir: str = ".", key: bytes | None = None
+    argv: list[str],
+    trace_path: str,
+    workdir: str = ".",
+    key: bytes | None = None,
+    deep: bool = False,
 ) -> int:
+    """Run `argv` and write a trace. With `deep`, also capture system calls."""
+    if deep and not syscalls.strace_available():
+        raise RuntimeError("--deep needs strace, which is not installed")
     workdir = os.path.abspath(workdir)
+    strace_log = None
+    if deep:
+        handle, strace_log = tempfile.mkstemp(prefix="blackbox-strace-")
+        os.close(handle)
+    try:
+        return _run(argv, trace_path, workdir, key, strace_log)
+    finally:
+        if strace_log:
+            os.unlink(strace_log)
+
+
+def _run(
+    argv: list[str], trace_path: str, workdir: str, key: bytes | None, strace_log: str | None
+) -> int:
     writer = TraceWriter(trace_path, key)
     with writer:
         writer.append(
@@ -97,13 +120,16 @@ def run_recorded(
                 "cwd": workdir,
                 "platform": platform.platform(),
                 "signed": key is not None,
+                "deep": strace_log is not None,
             },
         )
         before = snapshot(workdir, {os.path.abspath(trace_path)})
         started = time.monotonic()
+        started_epoch = time.time()
+        launch = syscalls.wrap_command(argv, strace_log) if strace_log else argv
         try:
             proc = subprocess.Popen(
-                argv, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                launch, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
         except OSError as exc:
             writer.append("command", {"argv": argv, "error": str(exc), "exit_code": 127})
@@ -127,6 +153,17 @@ def run_recorded(
                 "stderr": stderr,
             },
         )
+
+        if strace_log:
+            with open(strace_log, encoding="utf-8", errors="replace") as fh:
+                captured = syscalls.parse_strace(fh, workdir, SKIP_DIRS, started_epoch)
+            if not captured:
+                writer.append(
+                    "capture_warning",
+                    {"message": "no system calls captured; ptrace may be blocked"},
+                )
+            for kind, data in captured:
+                writer.append(kind, data)
 
         changes = diff_snapshots(before, snapshot(workdir, {os.path.abspath(trace_path)}))
         for change in changes:

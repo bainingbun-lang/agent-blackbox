@@ -39,36 +39,36 @@ def evaluate(events: list[dict], policy: dict) -> list[Violation]:
     allow_hosts = policy.get("allow_hosts")
 
     violations: list[Violation] = []
+    reported: set[tuple[str, str]] = set()
+
+    def flag(seq: int, rule: str, detail: str) -> None:
+        # The same file can show up as a snapshot diff and as a syscall.
+        if (rule, detail) not in reported:
+            reported.add((rule, detail))
+            violations.append(Violation(seq, rule, detail))
+
     for event in events:
         seq, data = event["seq"], event["data"]
         kind = event["type"]
 
-        if kind == "command":
+        if kind in ("command", "exec"):
             line = " ".join(data.get("argv", []))
             for pattern in deny_commands:
                 if pattern.search(line):
-                    violations.append(
-                        Violation(seq, "deny_commands", f"{line!r} matches {pattern.pattern!r}")
-                    )
+                    flag(seq, "deny_commands", f"{line!r} matches {pattern.pattern!r}")
 
-        elif kind == "file_change":
+        elif kind in ("file_change", "fs_write", "fs_delete"):
             path = data["path"]
             if write_roots is not None and not any(_under(path, r) for r in write_roots):
-                violations.append(
-                    Violation(seq, "write_roots", f"{path} is outside {write_roots}")
-                )
+                flag(seq, "write_roots", f"{path} is outside {write_roots}")
             for pattern in deny_paths:
                 if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(
                     posixpath.basename(path), pattern
                 ):
-                    violations.append(
-                        Violation(seq, "deny_paths", f"{path} matches {pattern!r}")
-                    )
+                    flag(seq, "deny_paths", f"{path} matches {pattern!r}")
 
         elif kind == "net" and allow_hosts is not None:
             host = data.get("host", "")
             if host not in allow_hosts:
-                violations.append(
-                    Violation(seq, "allow_hosts", f"{host or '<unknown>'} is not allowed")
-                )
+                flag(seq, "allow_hosts", f"{host or '<unknown>'} is not allowed")
     return violations

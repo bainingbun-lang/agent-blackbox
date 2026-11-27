@@ -32,6 +32,11 @@ def _parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="record a command: blackbox run -- <cmd> [args]")
     run.add_argument("-t", "--trace", default="trace.jsonl")
     run.add_argument("-d", "--dir", default=".", help="directory watched for file changes")
+    run.add_argument(
+        "--deep",
+        action="store_true",
+        help="also capture subprocesses, writes and connections via strace (Linux)",
+    )
     run.add_argument("argv", nargs=argparse.REMAINDER)
 
     start = sub.add_parser("start", help="open a manual session (then use event and end)")
@@ -81,7 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         if not command:
             print("blackbox: nothing to run (use: blackbox run -- <cmd>)", file=sys.stderr)
             return 2
-        return run_recorded(command, args.trace, args.dir, _key())
+        try:
+            return run_recorded(command, args.trace, args.dir, _key(), deep=args.deep)
+        except RuntimeError as exc:
+            print(f"blackbox: {exc}", file=sys.stderr)
+            return 2
 
     if args.command == "start":
         try:

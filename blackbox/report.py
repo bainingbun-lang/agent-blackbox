@@ -20,8 +20,16 @@ def describe(event: dict) -> str:
         )
     if kind == "file_change":
         return f"file   {data['change']:<8} {data['path']}"
+    if kind == "exec":
+        return f"exec   {' '.join(data['argv'])}"
+    if kind in ("fs_write", "fs_delete"):
+        return f"{kind[3:]:<6} {data['path']}"
     if kind == "net":
-        return f"net    {data.get('method', '')} {data.get('host', '?')}".rstrip()
+        port = f":{data['port']}" if "port" in data else ""
+        result = f" ({data['result']})" if "result" in data else ""
+        target = f"{data.get('host', '?')}{port}{result}"
+        method = data.get("method")
+        return f"net    {method + ' ' if method else ''}{target}"
     if kind == "session_end":
         return f"end    exit {data['exit_code']}, {data['file_changes']} file change(s)"
     return f"{kind:<6} {data}"

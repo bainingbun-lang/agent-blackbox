@@ -25,6 +25,10 @@ What works today:
 
 - `run` records a command: exit code, duration, output digests and tails, and
   every file created, modified or deleted under the watched directory.
+- `run --deep` (Linux, needs `strace`) also records every program the command
+  starts, every file it opens for writing or deletes, anywhere on the system,
+  and every IPv4/IPv6 connection attempt, including things that were created and
+  removed again before the run ended.
 - `start`, `event` and `end` build a session by hand, with custom events such as network calls.
 - `verify` checks the hash chain and, with `BLACKBOX_KEY`, HMAC signatures.
 - `check` evaluates a trace against a JSON policy.
@@ -32,9 +36,13 @@ What works today:
 
 What it does not do yet (be aware before relying on it):
 
-- It does not intercept syscalls or network traffic. File changes come from
-  comparing directory snapshots before and after, so what happens in between is
-  not seen, and nothing is blocked. `net` events must be reported by the caller.
+- It observes, it does not enforce. Nothing is blocked; violations are reported afterwards.
+- Without `--deep`, file changes come from comparing directory snapshots, so
+  anything created and removed in between is not seen.
+- `--deep` relies on `strace`: it needs ptrace permission (blocked in some
+  containers and sandboxes), slows the command down, captures at most 5000
+  events per run, skips paths relative to a directory descriptor, and reports
+  connections by IP address, not host name. A process that evades ptrace is not seen.
 - `.git`, `node_modules`, `.venv` and `__pycache__` are not watched.
 - Signing uses a shared secret (HMAC). Public-key signatures are not implemented.
 - Records cannot prove what was cut off the end of a trace; they can only show
@@ -44,6 +52,7 @@ What it does not do yet (be aware before relying on it):
 
 ```console
 $ python -m blackbox run -t session.jsonl -d ./project -- ./agent.sh
+$ python -m blackbox run --deep -t session.jsonl -- ./agent.sh
 $ BLACKBOX_KEY=secret python -m blackbox run -t signed.jsonl -- ./agent.sh
 $ BLACKBOX_KEY=secret python -m blackbox verify signed.jsonl
 $ python -m blackbox report session.jsonl -p examples/policy.json -o report.md
@@ -75,7 +84,11 @@ invalid trace; `check` returns 1 when a policy is violated; 2 means bad input.
 
 Every key is optional. `deny_commands` are regular expressions matched against
 the command line; `write_roots` limits where files may change; `deny_paths` are
-glob patterns; `allow_hosts` limits `net` events.
+glob patterns; `allow_hosts` limits `net` events. Rules apply to `--deep` events
+too: `deny_commands` to every program started, `write_roots` and `deny_paths` to
+every file written or deleted (paths inside the watched directory are relative,
+anything else is absolute, so `write_roots: ["src"]` flags a write to `~/.ssh`).
+With `--deep`, `allow_hosts` must list IP addresses.
 
 ## Develop
 
@@ -85,7 +98,7 @@ $ python -m unittest discover -s tests
 
 ## Roadmap
 
-1. Syscall-level capture on Linux (ptrace or eBPF) so recording does not depend on snapshots.
+1. Capture without strace overhead (eBPF) and DNS-aware host names.
 2. Enforcement mode that blocks actions instead of reporting them afterwards.
 3. Public-key signatures and trace timestamping.
 4. A browser viewer for traces and adapters for common agent frameworks.
