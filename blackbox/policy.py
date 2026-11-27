@@ -1,5 +1,3 @@
-"""Declarative policies checked against a recorded trace."""
-
 from __future__ import annotations
 
 import fnmatch
@@ -31,7 +29,6 @@ def _under(path: str, root: str) -> bool:
     root = posixpath.normpath(root)
     path = posixpath.normpath(path)
     if root == ".":
-        # Relative paths are inside the watched directory; absolute ones are not.
         return not path.startswith("/") and path != ".." and not path.startswith("../")
     return path == root or path.startswith(root + "/")
 
@@ -48,7 +45,6 @@ def evaluate(events: list[dict], policy: dict) -> list[Violation]:
     reported: set[tuple[str, str]] = set()
 
     def flag(seq: int, rule: str, detail: str) -> None:
-        # The same file can show up as a snapshot diff and as a syscall.
         if (rule, detail) not in reported:
             reported.add((rule, detail))
             violations.append(Violation(seq, rule, detail))

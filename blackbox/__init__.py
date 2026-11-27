@@ -1,5 +1,3 @@
-"""BlackBox: tamper-evident recording and policy checks for AI agent sessions."""
-
 from .policy import Violation, evaluate, load_policy
 from .recorder import run_recorded
 from .trace import TraceWriter, VerifyResult, read_trace, verify_trace

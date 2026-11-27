@@ -1,5 +1,3 @@
-"""Hash-chained, optionally signed trace files stored as JSON Lines."""
-
 from __future__ import annotations
 
 import hashlib
@@ -33,8 +31,6 @@ def utc_now() -> str:
 
 
 class TraceWriter:
-    """Appends events to a trace, linking each one to the previous hash."""
-
     def __init__(self, path: str, key: bytes | None = None, append: bool = False):
         self.path = path
         self.key = key
@@ -102,12 +98,6 @@ class VerifyResult:
 
 
 def verify_trace(path: str, key: bytes | None = None) -> VerifyResult:
-    """Check the hash chain and, when a key is given, every signature.
-
-    `complete` is False when the trace does not end with `session_end`.
-    A chain alone cannot prove that trailing events were not cut off; the
-    completeness flag is how a truncated recording shows up.
-    """
     try:
         events = read_trace(path)
     except (OSError, ValueError) as exc:

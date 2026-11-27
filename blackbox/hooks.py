@@ -1,10 +1,3 @@
-"""Hook integration for agents that call a command around each tool use.
-
-Claude Code runs the configured command with a JSON description of the event on
-stdin. A PreToolUse hook that exits with status 2 blocks the tool call and shows
-its stderr to the agent, which is what makes enforcement possible here.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +15,7 @@ from .trace import TraceWriter, canonical_json
 
 try:
     import fcntl
-except ImportError:  # Windows: parallel hooks are not serialised there
+except ImportError:
     fcntl = None
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -32,7 +25,6 @@ BLOCK_EXIT = 2
 
 @contextmanager
 def _locked(trace_path: str):
-    """Parallel tool calls fire parallel hooks; serialise appends to one chain."""
     if fcntl is None:
         yield
         return
@@ -49,7 +41,6 @@ def _clip(text: str) -> str:
 
 
 def _tool_data(payload: dict) -> tuple[dict, dict]:
-    """Return (full, stored): policy sees the full values, the trace a clipped copy."""
     tool = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
     cwd = payload.get("cwd") or os.getcwd()
@@ -89,7 +80,6 @@ def _tool_data(payload: dict) -> tuple[dict, dict]:
 def handle_hook(
     payload: dict, trace_path: str, key: bytes | None = None, policy: dict | None = None
 ) -> tuple[int, str]:
-    """Record one hook call. Returns (exit status, message for stderr)."""
     event = payload.get("hook_event_name", "")
     if event not in ("SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"):
         return 0, ""
@@ -136,7 +126,6 @@ def handle_hook(
 
 
 def run_hook(stdin, trace_path: str, key: bytes | None, policy: dict | None) -> int:
-    """CLI wrapper. Failing open on errors: a broken recorder must not stop the agent."""
     try:
         payload = json.load(stdin)
         status, message = handle_hook(payload, trace_path, key, policy)

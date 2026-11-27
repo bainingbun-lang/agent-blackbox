@@ -1,6 +1,4 @@
 #!/bin/sh
-# Prueba BlackBox con Codex (o con otro agente: CODEX_CMD="gemini -p").
-# Uso:  sh scripts/try_codex.sh
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 export PYTHONPATH="$HERE"
 AGENT="${CODEX_CMD:-codex exec --skip-git-repo-check}"
@@ -20,7 +18,6 @@ else
 fi
 
 echo "== Ejecutando: $AGENT \"$PROMPT\"  (carpeta de trabajo: $WORK)"
-# shellcheck disable=SC2086
 python3 -m blackbox run --capture $DEEP -t "$TRACE" -d "$WORK" -- $AGENT "$PROMPT"
 echo "== Codigo de salida del agente: $?"
 

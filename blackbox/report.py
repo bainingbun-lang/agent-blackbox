@@ -1,5 +1,3 @@
-"""Human-readable views of a trace: a replay timeline and a Markdown report."""
-
 from __future__ import annotations
 
 from .policy import Violation
@@ -12,7 +10,6 @@ def _oneline(text: str, limit: int = 100) -> str:
 
 
 def _when(event: dict) -> str:
-    """Syscall events are written after the run, so show when they really happened."""
     offset = event["data"].get("at_ms")
     if offset is not None:
         return f"+{offset / 1000:7.2f}s"

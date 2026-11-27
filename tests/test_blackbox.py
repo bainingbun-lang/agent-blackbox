@@ -62,7 +62,6 @@ class TraceTests(unittest.TestCase):
     def test_rehashed_forgery_fails_signature(self):
         self._write(KEY)
         self.assertTrue(verify_trace(self.path, KEY).signed)
-        # An attacker without the key recomputes hashes consistently:
         with TraceWriter(self.path) as forged:
             forged.append("session_start", {"argv": ["y"], "cwd": "/", "platform": "p", "signed": False})
             forged.append("session_end", {"exit_code": 0, "file_changes": 0})
@@ -188,7 +187,7 @@ class CliTests(unittest.TestCase):
             )
             self.assertEqual(main(["verify", trace]), 0)
             self.assertEqual(main(["check", trace, policy]), 1)
-            self.assertEqual(main(["event", trace, "net", '{"host": "x"}']), 2)  # already closed
+            self.assertEqual(main(["event", trace, "net", '{"host": "x"}']), 2)
 
     def test_manual_session(self):
         with tempfile.TemporaryDirectory() as d:

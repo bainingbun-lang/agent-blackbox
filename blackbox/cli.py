@@ -1,5 +1,3 @@
-"""Command line entry point: run, event, verify, replay, check, report."""
-
 from __future__ import annotations
 
 import argparse

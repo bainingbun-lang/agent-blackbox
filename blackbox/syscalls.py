@@ -1,13 +1,3 @@
-"""System-call capture on Linux by running the command under strace.
-
-The parser turns strace output into BlackBox events:
-
-    exec       a program was started (successful execve)
-    fs_write   a file was opened for writing, created, or received a rename
-    fs_delete  a file or directory was unlinked or renamed away
-    net        a connect() to an IPv4 or IPv6 address was attempted
-"""
-
 from __future__ import annotations
 
 import ast
@@ -54,7 +44,6 @@ def _unescape(raw: str) -> str:
 
 
 def _stitch(lines: Iterable[str]) -> Iterator[tuple[str, float, str]]:
-    """Join `<unfinished ...>` / `<... resumed>` pairs into whole calls."""
     pending: dict[str, str] = {}
     for raw in lines:
         match = _LINE.match(raw.rstrip("\n"))
@@ -74,7 +63,6 @@ def _stitch(lines: Iterable[str]) -> Iterator[tuple[str, float, str]]:
 
 
 def _location(path: str, cwd: str, skip_dirs: set[str]) -> str | None:
-    """Relative path inside `cwd`, absolute path outside, None if ignored."""
     if not path.startswith("/"):
         path = posixpath.join(cwd, path)
     path = posixpath.normpath(path)
@@ -89,7 +77,6 @@ def _location(path: str, cwd: str, skip_dirs: set[str]) -> str | None:
 
 
 def _resolvable(args: str) -> bool:
-    """False when the path is relative to a directory fd we cannot resolve."""
     return not re.match(r"\s*\d+(?:<[^>]*>)?,\s*\"(?!/)", args)
 
 

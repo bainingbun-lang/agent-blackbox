@@ -1,5 +1,3 @@
-"""Run a command and record what it did: output, exit status, file changes."""
-
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +27,6 @@ def _file_digest(path: str) -> str:
 
 
 def snapshot(root: str, skip: set[str] | None = None) -> dict[str, str]:
-    """Map every file under `root` (relative, POSIX style) to its SHA-256."""
     skip = skip or set()
     files: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(root):
@@ -58,8 +55,6 @@ def diff_snapshots(before: dict[str, str], after: dict[str, str]) -> list[dict]:
 
 
 class _Capture:
-    """Mirrors a pipe to a sink while keeping a digest and a short tail."""
-
     def __init__(self, pipe, sink):
         self.pipe = pipe
         self.sink = sink
@@ -94,12 +89,6 @@ def run_recorded(
     deep: bool = False,
     capture_output: bool | None = None,
 ) -> int:
-    """Run `argv` and write a trace. With `deep`, also capture system calls.
-
-    Output is mirrored through pipes and summarised unless `capture_output` is
-    False. The default (None) turns capture off when stdout is a terminal, so
-    interactive programs such as agent CLIs keep a real TTY.
-    """
     if capture_output is None:
         capture_output = not sys.stdout.isatty()
     if deep and not syscalls.strace_available():
@@ -117,7 +106,6 @@ def run_recorded(
 
 
 def _wait(proc: subprocess.Popen) -> int:
-    """Wait for the child; Ctrl+C is meant for it, so it must not kill the recording."""
     while True:
         try:
             return proc.wait()

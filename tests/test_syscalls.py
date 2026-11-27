@@ -69,7 +69,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(nets[("93.184.216.34", 443)]["result"], "EINPROGRESS")
         self.assertEqual(nets[("::1", 8080)]["family"], "ipv6")
         self.assertEqual(nets[("::1", 8080)]["result"], "ok")
-        self.assertEqual(len(nets), 2)  # the unix socket is not reported
+        self.assertEqual(len(nets), 2)
 
     def test_unfinished_resumed_calls_are_joined(self):
         self.assertIn("threaded.txt", [d["path"] for d in self.kinds("fs_write")])
@@ -113,7 +113,6 @@ class LiveTests(unittest.TestCase):
             self.assertIn("made.txt", [e["path"] for e in by_type("fs_write")])
             self.assertIn("made.txt", [e["path"] for e in by_type("fs_delete")])
             self.assertIn(("127.0.0.1", port), [(e["host"], e["port"]) for e in by_type("net")])
-            # created and removed inside the run: invisible to a snapshot diff
             self.assertEqual(by_type("file_change"), [])
 
 
