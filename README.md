@@ -1,62 +1,60 @@
 # BlackBox
 
-A flight recorder for AI agent sessions. It records what an agent ran and which
-files it touched, links every event with a hash chain so edits are detectable,
-and checks the result against a policy you write down.
+A small tool that records what an AI coding agent does on your machine and lets
+you check afterwards that the record wasn't touched. It can also block Claude
+Code from doing things your policy forbids.
 
 ```console
-$ blackbox run -t session.jsonl -- python agent_step.py
+$ blackbox run --deep -t session.jsonl -- python agent.py
 $ blackbox verify session.jsonl
-valid: 4 events, complete, signatures not verified
+valid: 13 events, complete, signatures not verified
 $ blackbox check session.jsonl examples/policy.json
-event 2: [deny_paths] config/.env matches '.env'
-1 violation(s)
+event 4: [write_roots] /root/.bb_demo_leak is outside ['src', 'tests']
+event 7: [deny_commands] 'rm -rf build' matches '^rm -rf'
+2 violation(s)
 ```
 
-Agents now run commands, edit files and call APIs on their own. When something
-goes wrong, there is usually no record you can trust and replay. BlackBox gives
-you one, in an open format (`spec/TRACE_FORMAT.md`) any tool can read or write.
+I wrote it because agents now run commands and edit files by themselves, and
+when something goes wrong there is usually nothing you can trust to look at.
+Each event in a BlackBox trace carries the hash of the one before it, so editing
+or deleting something in the middle breaks the chain and `verify` says so.
 
-## Status
+## What has actually been tested
 
-Version 0.1, early prototype. Python 3.10+, no dependencies.
+**Claude Code is the only agent this has been properly tested with.**
 
-What works today:
+- Claude Code (2.1.332), through hooks, in a live session: allowed calls went
+  through, a `rm -rf` and a write outside the allowed folder were blocked before
+  they ran, the agent was told why, and the files on disk matched the trace.
+  That was one short session, so treat it as "works", not "battle-tested".
+- Codex (0.172.0, on Android/Termux): run once through `blackbox run --deep` in
+  its read-only mode. BlackBox recorded the whole session and the trace verified.
+  Nothing was blocked, and I haven't tried Codex with write access.
+- Gemini CLI, Aider and anything else: untested. The wrapper should work with any
+  command-line program, but I haven't run it with them.
 
-- `run` records a command: exit code, duration, output digests and tails, and
-  every file created, modified or deleted under the watched directory.
-- `run --deep` (Linux, needs `strace`) also records every program the command
-  starts, every file it opens for writing or deletes, anywhere on the system,
-  and every IPv4/IPv6 connection attempt, including things that were created and
-  removed again before the run ended.
-- `hook` plugs into Claude Code's hooks: it records each tool call and, with a
-  policy, blocks the ones that break it before they run. `hook-config` prints
-  the settings to install it. See `docs/integrations.md` for Claude Code, Codex,
-  Gemini CLI, Aider and any other command-line agent.
-- Interactive agents keep their terminal: output capture turns itself off when stdout is a TTY.
-- `start`, `event` and `end` build a session by hand, with custom events such as network calls.
-- `verify` checks the hash chain and, with `BLACKBOX_KEY`, HMAC signatures.
-- `check` evaluates a trace against a JSON policy.
-- `replay` prints the timeline; `report` writes a Markdown report.
+Blocking only exists for Claude Code. Everywhere else BlackBox records and
+reports afterwards.
 
-What it does not do yet (be aware before relying on it):
+## How it works
 
-- Enforcement exists only for Claude Code hooks (blocking before a tool runs).
-  The wrapper and `--deep` observe and report afterwards.
-- The Claude Code hooks were verified in one live session (Claude Code 2.1.332):
-  allowed calls went through, a blocked `rm -rf` and a write outside `write_roots`
-  were stopped and recorded, and the disk matched the trace. The wrapper has not
-  been run against live Codex, Gemini CLI or Aider sessions.
-- Without `--deep`, file changes come from comparing directory snapshots, so
-  anything created and removed in between is not seen.
-- `--deep` relies on `strace`: it needs ptrace permission (blocked in some
-  containers and sandboxes), slows the command down, captures at most 5000
-  events per run, skips paths relative to a directory descriptor, and reports
-  connections by IP address, not host name. A process that evades ptrace is not seen.
-- `.git`, `node_modules`, `.venv` and `__pycache__` are not watched.
-- Signing uses a shared secret (HMAC). Public-key signatures are not implemented.
-- Records cannot prove what was cut off the end of a trace; they can only show
-  that it is incomplete. See the limits in the spec.
+Python 3.10 or newer, no dependencies.
+
+- `run` runs a command and records its exit code, duration, a hash and the tail
+  of its output, and which files under the working directory were created,
+  changed or deleted.
+- `run --deep` also records, through `strace` (Linux), every program the command
+  starts, every file it writes or deletes anywhere on the system, and every
+  IPv4/IPv6 connection attempt. This catches things a before/after comparison
+  misses, such as a file created and removed within the same run.
+- `hook` is for Claude Code's hooks. It records every tool call and, if you pass
+  a policy, blocks the ones that break it. `hook-config` prints the settings.
+- `start`, `event`, `end` build a session by hand, for events BlackBox can't see
+  on its own.
+- `verify`, `check`, `replay` and `report` read a trace back.
+
+The trace format is plain JSON Lines and is written down in
+`spec/TRACE_FORMAT.md`, so other tools can read or write it.
 
 ## Usage
 
@@ -68,9 +66,11 @@ $ BLACKBOX_KEY=secret python -m blackbox verify signed.jsonl
 $ python -m blackbox report session.jsonl -p examples/policy.json -o report.md
 ```
 
-`run` records one command and closes the trace. To record a longer session that
-includes events BlackBox cannot observe itself, such as network calls, open and
-close it by hand:
+When stdout is a terminal, `run` doesn't capture output, so interactive agents
+keep working. `--capture` and `--no-capture` override that.
+
+`run` records one command and closes the trace. For a longer session, open and
+close it yourself:
 
 ```console
 $ python -m blackbox start session.jsonl --note "nightly agent"
@@ -78,8 +78,10 @@ $ python -m blackbox event session.jsonl net '{"host": "api.example.com"}'
 $ python -m blackbox end session.jsonl
 ```
 
-Exit codes: `run` returns the command's own exit code; `verify` returns 1 for an
-invalid trace; `check` returns 1 when a policy is violated; 2 means bad input.
+Exit codes: `run` returns the command's own code, `verify` returns 1 for an
+invalid trace, `check` returns 1 if a policy is violated, 2 means bad input.
+
+For Claude Code and the other agents, see `docs/integrations.md`.
 
 ### Policy
 
@@ -92,28 +94,41 @@ invalid trace; `check` returns 1 when a policy is violated; 2 means bad input.
 }
 ```
 
-Every key is optional. `deny_commands` are regular expressions matched against
-the command line; `write_roots` limits where files may change; `deny_paths` are
-glob patterns; `allow_hosts` limits `net` events. Rules apply to `--deep` events
-too: `deny_commands` to every program started, `write_roots` and `deny_paths` to
-every file written or deleted (paths inside the watched directory are relative,
-anything else is absolute, so `write_roots: ["src"]` flags a write to `~/.ssh`).
-With `--deep`, `allow_hosts` must list IP addresses.
+All keys are optional. `deny_commands` are regular expressions run against the
+command line. `write_roots` limits where files may change (`"."` means the
+working directory only, and `~` works). `deny_paths` are glob patterns.
+`allow_hosts` limits network connections; with `--deep` it has to list IP
+addresses, because that's all `strace` sees.
 
-## Develop
+## Limits
+
+- It watches, it doesn't enforce, except for the Claude Code hooks.
+- `--deep` needs `strace` and permission to ptrace. Some containers and sandboxes
+  block that. It also slows the command down, stops at 5000 events per run, skips
+  paths relative to a directory descriptor, and a process that evades ptrace
+  won't be seen.
+- Without `--deep`, changes come from comparing directory snapshots before and
+  after, so anything that happens in between is missed. `.git`, `node_modules`,
+  `.venv` and `__pycache__` are skipped.
+- A regex policy on commands is a seatbelt, not a sandbox. `^rm -rf` doesn't
+  catch `cd x && rm -rf y`.
+- Signatures use a shared secret (HMAC), not public keys. Cutting events off the
+  end of a trace can't be proven, only shown as an incomplete trace.
+
+## Roadmap
+
+Things I'd like to do next, in no firm order: blocking for more agents than
+Claude Code, capture without the strace overhead, host names instead of IPs,
+public-key signatures, and a viewer for traces.
+
+If you try it with another agent, I'd like to hear what happened. Changes to
+the trace format are welcome too.
+
+## Development
 
 ```console
 $ python -m unittest discover -s tests
 ```
-
-## Roadmap
-
-1. Capture without strace overhead (eBPF) and DNS-aware host names.
-2. Enforcement mode that blocks actions instead of reporting them afterwards.
-3. Public-key signatures and trace timestamping.
-4. A browser viewer for traces and adapters for common agent frameworks.
-
-Contributions to the trace format are welcome; it is the part that matters most.
 
 ## License
 
